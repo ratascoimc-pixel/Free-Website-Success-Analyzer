@@ -1,0 +1,60 @@
+# A1 Website Success Analyzer — v1.4 pilot
+
+A standalone web application for A1 Advertising Designs. It includes a public analyzer and a password-protected staff Repair Center. The current A1 website is unchanged. The logo is loaded from the existing A1 website's actual logo file; the estimate buttons open a report-aware estimate form.
+
+## Update the existing Render deployment
+
+Extract the ZIP. Open the folder already used as the Render Root Directory, `A1-Website-Success-Analyzer-v1/A1-Website-Success-Analyzer/A1-Analyzer-v1.3-Update/`, in GitHub. Upload the files and the `static` folder inside the extracted folder, replacing the matching files. Do not upload the surrounding extracted folder itself. No environment variables or Render root-directory change are needed. After Render is Live, check the footer says Analyzer v1.4.
+
+## Start on Windows (local test)
+
+1. Install Python 3.11 or newer from python.org if needed (enable Add Python to PATH).
+2. Extract this ZIP. Double-click `START-WINDOWS.bat`. On first run it installs dependencies from PyPI. Enter a staff password of at least 16 characters when prompted (visible in the command window); use a unique test password. The app runs only on your own computer at http://127.0.0.1:8000.
+3. Open http://127.0.0.1:8000/ for the analyzer. Open http://127.0.0.1:8000/repair for the Repair Center. Username: admin. Close the command window to stop the local server. Internet access is needed for real scans.
+
+## Deploy to Render (recommended pilot)
+
+1. Extract the ZIP and upload its **contents** to a new private GitHub repository, e.g. `a1-website-success-analyzer`. `app.py`, `requirements.txt` and `render.yaml` should be at its root.
+2. In Render, create a new Web Service from that repository. Python runtime, build command `pip install -r requirements.txt`, start command `uvicorn app:app --host 0.0.0.0 --port $PORT`. Use a single process and one instance in the pilot. Select a plan appropriate to traffic; the supplied blueprint specifies free for testing, if available. You can also use the blueprint, which provisions an environment password and asks for a PageSpeed key. Free services may sleep or have quotas; do not promise instant scans.
+3. Under Environment set `REPAIR_USERNAME=admin` and `REPAIR_PASSWORD` to a long unique random password (minimum 16 characters). The staff page is disabled if the password is missing/short. Never put the password in the repository. Use HTTPS for remote access. Optional: `PAGESPEED_API_KEY` from Google Cloud with PageSpeed Insights API enabled. Restrict that key to the appropriate API; set quotas and budget alerts where applicable. Without a key, the server attempts the public PageSpeed API; Google may throttle or reject requests. No API key is needed for basic checks or manual discovery observations.
+4. Deploy and use Render's assigned HTTPS address. First run `/health`, then the public page and `/repair`. Test your own four websites and review the findings. Once happy, add a link or button from the existing Netlify A1 site to the Render URL (replace `YOUR-RENDER-URL` with the actual assigned URL): `<a href="https://YOUR-RENDER-URL">Free Website Success Analyzer</a>`. No need to move the existing site. You can use a custom subdomain later.
+
+## What actually runs
+
+- Fetches the submitted public HTML page and samples up to two additional same-origin informational pages, selected from internal links and the sitemap, with DNS validation, public IP pinning, restricted ports, redirect validation, and a robots.txt policy for additional pages. Extra pages are skipped if the policy is unavailable; checkout, account, and action paths are excluded. The report lists sampled and unavailable URLs. It does not claim to crawl the entire site. It checks an origin robots.txt and a same-host declared sitemap or /sitemap.xml. Requests are read-only; query strings and fragments are stripped. Robots.txt presence does not establish crawler permission or actual indexing. No site changes or form submissions.
+- Checks title, meta description, main heading, canonical presence, indexing directives, structured data syntax, image alt attributes, language, apparent control names, zoom restrictions, viewport, HTTPS, and apparent contact paths. Also flags manual reviews of content, layout, headers, accessibility and conversion flows. Initial HTML only; JS-rendered content may be missed. Some checks are heuristics, not formal conformance tests.
+- Reports show passed, failed and awaiting-review counts and the classified share (passed + failed divided by all listed checks). No overall website grade is shown. The JSON preserves the legacy pass-share field for compatibility; it is not a website grade. Site-level crawl and identity checks are counted once. Each finding identifies its page; comparisons flag changed page scope or check sets.
+- Optional Google PageSpeed Insights runs a separate mobile Lighthouse report (performance, accessibility, SEO and best practices) using an optional server-side key. Actual API availability/quotas are not validated in the offline development environment. Dedicated browser/axe-core WCAG test runner is not included in this pilot; Lighthouse and manual review are the rendered testing path.
+- Generates three customer-style search queries and links to Google Search, ChatGPT, Gemini, Perplexity and Copilot. The operator records actual observations and evidence manually. An optional OpenAI web-search API test runs one selected question at a time and records the actual answer, cited URLs, name and domain matches. It does not test the ChatGPT consumer interface, scrape search engines, or measure Google ranking automatically. Gemini, Perplexity and Copilot remain manual.
+- Downloads JSON reports and offers print/save PDF. The estimate form sends the entire current report as a JSON attachment through Resend, with customer contact information and reply-to address, after explicit customer consent. The attachment includes all sampled page results and consented customer contact details. The browser keeps the report if delivery cannot be confirmed and offers a download/contact fallback, including consented contact details. Provider failures log only the HTTP status (not credentials or customer data) for troubleshooting. The report is customer-submitted and must be verified before quoting. There is no database, durable estimate queue, analytics collection, or recurring monitoring job in this pilot. The application keeps report data in browser memory; hosting providers can retain normal request/access logs. Avoid entering confidential information.
+- Staff Repair Center imports the JSON, builds a prioritized task list, records authorization, quote, notes and manual test status, saves a local JSON job, copies a repair brief and compares same-URL rescans. This is a guided repair workflow, not an automatic source code editor. Actual fixes need authorized site access and review.
+
+## Before public advertising
+
+Run live tests on A1AdvertisingDesigns.com, NewPortRicheyLocksmith.com, LockAndKeyRecruiting.com and ResindoodlesStudios.com. Verify behavior on JS-rendered sites and inspect false positives. Use the W3C WCAG 2.2 AA reference and manual accessibility testing. Verify contact/booking/checkout flows with permission. For broad launch, add an edge/WAF request rate limit, per-user quotas or CAPTCHA, strict outbound network egress policy, proxy request-body limits, monitoring and abuse handling; the current process-level concurrency and request cap are a pilot guard only. Review privacy/terms and hosting limits. Keep production staff login protected, rotate passwords and consider individual staff accounts/MFA for multi-user usage. Never advertise guaranteed ranking, AI inclusion, revenue, or ADA compliance.
+
+## Testing
+
+`pip install pytest httpx` then `pytest -q test_scanner.py`. The included tests use controlled HTML and mocked DNS/network; live endpoints require an internet-connected deployment. References: https://developers.google.com/speed/docs/insights/v5/get-started ; https://www.w3.org/WAI/test-evaluate/ ; https://www.w3.org/WAI/WCAG22/quickref/ .
+
+## v1.2 — update the existing Render service
+
+Extract the update ZIP, open the existing GitHub folder `A1-Website-Success-Analyzer-v1/A1-Website-Success-Analyzer`, and upload its contents (including `static/`, not an extra parent folder). Commit to main and allow Render to redeploy. No changes to your main A1 Netlify website or existing root directory/build/start commands are required.
+
+### Full report estimate delivery
+
+Configure these Render environment variables, not GitHub files:
+- `RESEND_API_KEY`: a sending-only API key from https://resend.com/api-keys .
+- `ESTIMATE_FROM`: a sender address on a verified Resend sending domain, e.g. `A1 Website Analyzer <reports@a1advertisingdesigns.com>` only after domain verification. For a test account, use the provider's documented test sender and permitted recipient.
+- `ESTIMATE_TO`: the A1 inbox that should receive every repair estimate. This is fixed server-side; visitors cannot choose the recipient.
+
+Send a test estimate from the public analyzer with your own contact details. Confirm the email actually arrives, open the attached `A1-website-report.json`, and import it into the private repair center. The API accepting an email is not proof of inbox delivery. Check Resend delivery logs if needed. The basic scanner remains usable without email credentials; the estimate form clearly indicates delivery is not configured and offers download/contact fallback. Estimate submissions have a process-local rolling cap of 10 per hour and use idempotency keys. Before a broad public launch, add CAPTCHA/edge abuse controls, durable quota limits, delivery monitoring and an appropriate privacy notice.
+
+### Business reach and AI discovery
+
+Local and regional businesses enter their service area; nationwide businesses enter the country served; worldwide businesses do not need a city/country. Generated questions use the selected market. Configure `OPENAI_API_KEY` in Render for one-query automated discovery via the Responses API web_search tool. Optional `AI_SEARCH_MODEL` defaults to `gpt-5-mini`; set to a compatible model available in your project. `AI_DAILY_LIMIT` defaults to 10 calls per rolling 24 hours, per process, and resets on service restart. This is a pilot limit, not a hard billing cap. Set provider project budget alerts and rate limits; leave the feature unconfigured if you do not want API charges. The server does not send customer contact details, target business name or website URL to the AI search endpoint (only the generated customer-style query). Results are separate from the basic score, and citations/domain/name matches are not evidence of rank or a recommendation. Test against the live API after deployment; other AI platforms remain manual.
+
+References: https://developers.openai.com/api/docs/guides/tools-web-search ; https://resend.com/docs/api-reference/emails/send-email ; https://resend.com/docs/send-with-attachments .
+
+## v1.3 service area selection
+The public form requires an explicit Local, Regional, National or Worldwide choice. Local, Regional and National reveal a required market field and move focus to it. Worldwide hides and disables the location field. Changing the scope clears an old market value. Search questions continue to use the selected scope and market. All v1.2 integrations and configuration are retained.
