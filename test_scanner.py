@@ -201,3 +201,21 @@ def test_applicable_score():
     assert score(checks)['overall']==100
     assert score([{'category':'SEO','status':'na'}])['overall'] is None
     assert score([{'category':'SEO','status':'pass'}]*300+[{'category':'SEO','status':'review'}])['overall']==99
+
+
+def test_header_baseline():
+    p=page(GOOD)
+    p['headers'].update({'strict-transport-security':'max-age=31536000; includeSubDomains','content-security-policy':"base-uri 'self'; object-src 'none'; frame-ancestors 'self'",'x-content-type-options':'nosniff'})
+    def result(): return next(x for x in analyze(p) if x['id']=='headers')
+    assert result()['status']=='pass'
+    p['headers']['strict-transport-security']='max-age=0'
+    assert result()['status']=='review'
+    p['headers']['strict-transport-security']='max-age=31536000'
+    p['headers']['content-security-policy']="base-uri *; object-src 'none'; frame-ancestors 'self'"
+    assert result()['status']=='review'
+    p['headers']['content-security-policy']="base-uri 'self'; object-src 'none'; frame-ancestors 'self'"
+    p['headers']['x-content-type-options']='invalid'
+    assert result()['status']=='review'
+    p['headers']['x-content-type-options']='nosniff'
+    p['headers']['content-security-policy-report-only']=p['headers'].pop('content-security-policy')
+    assert result()['status']=='review'

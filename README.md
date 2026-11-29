@@ -1,10 +1,10 @@
-# A1 Website Success Analyzer — v1.4.4 pilot
+# A1 Website Success Analyzer — v1.4.6 pilot
 
 A standalone web application for A1 Advertising Designs. It includes a public analyzer and a password-protected staff Repair Center. The current A1 website is unchanged. The logo is loaded from the existing A1 website's actual logo file; the estimate buttons open a report-aware estimate form.
 
 ## Update the existing Render deployment
 
-Extract the ZIP and upload its contents directly to the repository root (where app.py and requirements.txt already are). Keep the Render Root Directory blank; no environment variable changes. Check /health and the footer for 1.4.4.
+Extract the ZIP and upload its contents directly to the repository root (where app.py and requirements.txt already are). Keep the Render Root Directory blank; no environment variable changes. Check /health and the footer for 1.4.6.
 
 ## Start on Windows (local test)
 
@@ -78,7 +78,13 @@ The public form requires an explicit Local, Regional, National or Worldwide choi
 - Custom questions and all successful answers/errors are saved in the same JSON report; manual platform observations accept custom text too. Existing API limits still apply; AI_DAILY_LIMIT defaults to 10 requests per rolling 24 hours per server process.
 - Existing root and environment variables remain unchanged. /health and the public footer show 1.4.3.
 
-## v1.4.4 — verifiable scoring
+## v1.4.5 — verifiable scoring
 - Every category and overall score uses passed / applicable checks, including pending checks. No rounding to 100 while pending or failed checks remain. No controls, images or buttons in initial HTML makes that specific initial-HTML check not applicable; rendered accessibility still needs review.
 - Select each scanned page for Lighthouse. Its performance target is 90+ with LCP ≤2.5 s, TBT ≤200 ms and CLS ≤0.1; raw Google scores stay unchanged. Missing measurements leave the check unresolved unless a measured value fails.
 - Staff Repair Center: import baseline, then rescan and import follow-up. Resolve review checks with actual evidence; automatic failures require a rescan. Download verified customer JSON or print the comparison. No automatic guarantee of rankings, speed or legal compliance.
+
+## v1.4.5
+Baseline header verification evaluates positive HTTPS HSTS max-age, nosniff, and enforced CSP restrictions on base-uri, frame-ancestors and object-src. A pass is limited to this baseline; alternative policies and overall security still need review.
+
+## v1.4.6 — report workflow
+- Lighthouse is immediately below the audit summary and immediately before the report action panel. The action panel shows completed test counts and links to AI discovery. Exports and email submission wait for active tests, but unavailable or skipped tests do not block a report. All v1.4.5 security checks remain intact.

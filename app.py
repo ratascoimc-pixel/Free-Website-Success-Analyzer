@@ -68,7 +68,7 @@ def home(): return FileResponse(ROOT/'static'/'index.html')
 @app.get('/repair')
 def repair(_=Depends(private)): return FileResponse(ROOT/'repair.html')
 @app.get('/health')
-def health(): return {'ok':True,'release':'1.4.4'}
+def health(): return {'ok':True,'release':'1.4.6'}
 @app.get('/api/config')
 def config(): return {'pagespeed':True,'pagespeed_key_configured':bool(os.getenv('PAGESPEED_API_KEY')),'estimate':email_ready(),'ai_search':ai_ready()}
 @app.post('/api/scan')

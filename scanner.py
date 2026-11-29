@@ -131,7 +131,21 @@ def analyze(page, robots=None, sitemap=None):
     binary('Mobile','viewport','Mobile viewport',bool(viewport),'Viewport: '+vp[:160] if vp else 'No viewport metadata.','Add width=device-width, initial-scale=1 and test layout at narrow widths.')
     add('Mobile','layout','Responsive layout','review','Actual layout not rendered by the basic scanner.','Test on mobile and desktop; check overflow, tap targets and readable text.')
     binary('Security','https','Encrypted connection',url.startswith('https://'),url,'Configure HTTPS and redirect HTTP traffic to HTTPS.','high')
-    add('Security','headers','Security headers','review',', '.join(k for k in ('strict-transport-security','content-security-policy','x-content-type-options') if h.get(k)) or 'No selected hardening headers detected.','Review HSTS, CSP and MIME sniffing protections with your host; test before deploying.')
+    # Assess a deliberately limited, documented header baseline, not overall security.
+    hsts=h.get('strict-transport-security','')
+    age=re.search(r'(?:^|;)\s*max-age\s*=\s*([0-9]+)\s*(?:;|$)',hsts,re.I)
+    hsts_ok=bool(url.startswith('https://') and age and int(age.group(1))>0)
+    mime_ok=h.get('x-content-type-options','').strip().lower()=='nosniff'
+    csp={}
+    for part in h.get('content-security-policy','').split(';'):
+        tokens=part.lower().split()
+        if tokens: csp.setdefault(tokens[0],tokens[1:])
+    def restricted(name):
+        return csp.get(name) in (["'none'"],["'self'"])
+    csp_ok=restricted('base-uri') and restricted('frame-ancestors') and csp.get('object-src')==["'none'"]
+    header_results={'HSTS positive max-age':hsts_ok,'MIME nosniff':mime_ok,'CSP base-uri, frame-ancestors and object-src restrictions':csp_ok}
+    evidence='; '.join(f'{name}: {"met" if ok else "not verified"}' for name,ok in header_results.items())
+    add('Security','headers','Baseline security headers','pass' if all(header_results.values()) else 'review',evidence+'. Limited header baseline only; not a security or CSP effectiveness audit.','Review missing or nonmatching headers and test browser compatibility; alternative policies require manual review.')
     links=soup.find_all('a',href=True); contact=[a for a in links if re.search(r'contact|book|quote|schedule|call|tel:|mailto:',' '.join([a.get_text(' ',strip=True),a.get('href','')]),re.I)]
     add('Conversion','contact','Contact or booking path','pass' if contact else 'review',f'{len(contact)} apparent contact/booking links in initial HTML.','Add clear contact, phone or quote buttons and manually test that they work.','high')
     add('Conversion','forms','Inquiry journey','review',f'{len(soup.find_all("form"))} forms in initial HTML. No forms submitted.','Manually test form submission, confirmation, validation and actual lead delivery.','high')
