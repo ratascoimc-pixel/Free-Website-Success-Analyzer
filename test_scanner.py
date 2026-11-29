@@ -102,7 +102,7 @@ def test_sample_scope_and_completion():
     assert len([c for c in r['checks'] if c['check_id']=='robots'])==1
     assert any(c['status']=='fail' and c['page_url']==servicepage['url'] for c in r['checks'])
     assert r['summary']['total']==len(r['checks'])
-    assert r['summary']['completion']==round(100*(r['summary']['passed']+r['summary']['failed'])/len(r['checks']))
+    assert r['summary']['completion']==round(100*(r['summary']['passed']+r['summary']['failed'])/r['summary']['applicable'])
     assert len(f.call_args_list)==5
 
 def test_unavailable_page_is_not_pass():
@@ -190,3 +190,14 @@ def test_legacy_discovery_index():
         response=TestClient(app).post('/api/discovery',json={'url':'example.com','business':'Example','service':'locksmith','area':'Hudson','reach':'local','query_index':1})
         assert response.status_code==200
         find.assert_called_once_with('example.com','Example',discovery_queries('locksmith','Hudson','local')[1])
+
+
+def test_applicable_score():
+    checks=[{'category':'SEO','status':x} for x in ['pass','review','na']]
+    assert score(checks)['overall']==50 and score(checks)['completion']==50
+    checks[1]['status']='fail'
+    assert score(checks)['overall']==50 and score(checks)['completion']==100
+    checks[1]['status']='pass'
+    assert score(checks)['overall']==100
+    assert score([{'category':'SEO','status':'na'}])['overall'] is None
+    assert score([{'category':'SEO','status':'pass'}]*300+[{'category':'SEO','status':'review'}])['overall']==99

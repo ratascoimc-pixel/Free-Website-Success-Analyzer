@@ -4,3 +4,5 @@
 .market-hint{margin:5px 0 0}#area:focus{border-color:var(--blue);outline:3px solid #196bc0;outline-offset:3px}
 
 .report-state{font-size:clamp(21px,3vw,29px);font-weight:800;color:var(--navy);margin:10px 0}.report-summary{margin:18px 0}.summary-pass .num{color:var(--good)}.summary-fail .num{color:var(--bad)}.summary-review .num{color:var(--review)}.category-num{font-weight:800;font-size:24px;color:var(--navy);line-height:1.3}.page-url{overflow-wrap:anywhere}.tagline{margin-top:24px}#passedchecks{margin-top:20px}
+
+.score-good{color:var(--good)}.pill.na{color:var(--muted);background:#eef1f4}#speedpage{margin-bottom:12px}#verification textarea{margin-bottom:8px}

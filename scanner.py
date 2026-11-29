@@ -103,7 +103,7 @@ def analyze(page, robots=None, sitemap=None):
     add('AI readiness','content','Readable business content','review',f'Approximately {words} words in initial HTML.','Verify that services, service area, hours, contact details and useful answers are clear and factually accurate. Check rendered content too.')
     add('AI readiness','identity','Business identity and citations','review','External directory consistency and AI citations are not automatically verified.','Check business listings, official profiles and trustworthy mentions for consistent name and contact information.')
     imgs=soup.find_all('img'); missing=[i for i in imgs if not i.has_attr('alt')]
-    add('Accessibility','alt','Image alternatives','fail' if missing else ('pass' if imgs else 'review'),f'{len(missing)} of {len(imgs)} images lack an alt attribute. Empty alt can be correct for decorative images.'+(' Examples: '+', '.join((i.get('src') or '(no src)')[:90] for i in missing[:4]) if missing else ''),'Add meaningful alt text to informative images and empty alt="" to decorative images.','high')
+    add('Accessibility','alt','Image alternatives','fail' if missing else ('pass' if imgs else 'na'),f'{len(missing)} of {len(imgs)} images lack an alt attribute. Empty alt can be correct for decorative images.'+(' Examples: '+', '.join((i.get('src') or '(no src)')[:90] for i in missing[:4]) if missing else ''),'Add meaningful alt text to informative images and empty alt="" to decorative images.','high')
     lang=soup.html.get('lang','') if soup.html else ''
     binary('Accessibility','lang','Document language',bool(lang),lang or 'No language attribute on html.','Set the correct document language, e.g. <html lang="en">.')
     controls=[x for x in soup.find_all(['input','textarea','select']) if x.get('type','').lower() not in ('hidden','submit','reset','button','image')]
@@ -116,9 +116,9 @@ def analyze(page, robots=None, sitemap=None):
     def examples(nodes):
         return (' Examples: '+'; '.join(element_hint(x) for x in nodes[:12])) if nodes else ''
     unlabelled=[x for x in controls if not named(x)]
-    add('Accessibility','labels','Form labels','fail' if unlabelled else ('pass' if controls else 'review'),f'{len(unlabelled)} of {len(controls)} controls lack an apparent label. Initial HTML only.'+examples(unlabelled),'Associate visible labels with form controls using matching for/id attributes. Verify accessible names.','high')
+    add('Accessibility','labels','Form labels','fail' if unlabelled else ('pass' if controls else 'na'),f'{len(unlabelled)} of {len(controls)} controls lack an apparent label. Initial HTML only.'+examples(unlabelled),'Associate visible labels with form controls using matching for/id attributes. Verify accessible names.','high')
     badbtn=[x for x in soup.find_all('button') if not (x.get_text(strip=True) or named(x) or x.find('img',alt=True))]
-    add('Accessibility','buttons','Button names','fail' if badbtn else ('pass' if soup.find('button') else 'review'),f'{len(badbtn)} buttons lack apparent text or accessible name.'+examples(badbtn),'Give icon-only buttons an accurate accessible name.','high')
+    add('Accessibility','buttons','Button names','fail' if badbtn else ('pass' if soup.find('button') else 'na'),f'{len(badbtn)} buttons lack apparent text or accessible name.'+examples(badbtn),'Give icon-only buttons an accurate accessible name.','high')
     viewport=soup.find('meta',attrs={'name':re.compile('^viewport$',re.I)})
     vp=(viewport.get('content','') if viewport else '').lower().replace(' ','')
     maxzoom=re.search(r'maximum-scale=([0-9.]+)',vp)
@@ -139,12 +139,15 @@ def analyze(page, robots=None, sitemap=None):
     return checks
 
 def score(checks):
-    categories={}
-    for cat in dict.fromkeys(c['category'] for c in checks):
-        sub=[c for c in checks if c['category']==cat]; p=sum(c['status']=='pass' for c in sub); f=sum(c['status']=='fail' for c in sub)
-        categories[cat]={'score':round(100*p/(p+f)) if p+f else None,'passed':p,'failed':f,'review':len(sub)-p-f,'total':len(sub),'completion':round(100*(p+f)/len(sub)) if sub else None}
-    p=sum(c['status']=='pass' for c in checks); f=sum(c['status']=='fail' for c in checks)
-    return {'overall':round(100*p/(p+f)) if p+f else None,'passed':p,'failed':f,'review':len(checks)-p-f,'total':len(checks),'completion':round(100*(p+f)/len(checks)) if checks else None,'categories':categories}
+    # Pending checks remain in the denominator. Only documented N/A checks are excluded.
+    def stats(items):
+        p=sum(c['status']=='pass' for c in items); f=sum(c['status']=='fail' for c in items)
+        na=sum(c['status']=='na' for c in items); n=len(items)-na; review=n-p-f
+        def percent(x): return (100 if x==n else min(99, int(100*x/n+0.5))) if n else None
+        return {'score':percent(p),'passed':p,'failed':f,'review':review,'na':na,'total':len(items),'applicable':n,'completion':percent(p+f)}
+    result=stats(checks); result['overall']=result.pop('score')
+    result['categories']={cat:stats([c for c in checks if c['category']==cat]) for cat in dict.fromkeys(c['category'] for c in checks)}
+    return result
 
 def discovery_queries(service,area,reach='local'):
     if reach=='worldwide':
@@ -266,7 +269,7 @@ def scan(url,business,service,area,reach='local'):
     coverage={'scanned':scanned,'attempted':1+attempted,'limit':MAX_PAGES,'discovered_candidates':len(candidates),'skipped_by_policy':skipped,'selection':'Submitted page plus up to two eligible same-origin public pages from internal links or the sitemap. No login, checkout or form submissions.','site_total_known':False}
     if policy is None: coverage['additional_scan_note']='Additional pages were not requested because robots.txt permission could not be established.'
     elif not candidates: coverage['additional_scan_note']='No eligible linked or sitemap pages were found in the initial HTML.'
-    return dict(version=2,reach=reach,url=page['url'],business=business,service=service,area=area,created=datetime.now(timezone.utc).isoformat(),checks=checks,summary=score(checks),pages=pages,coverage=coverage,scope='Limited public-page sample, initial HTML only; site crawl files checked once. Not a full-site audit. Lighthouse and AI discovery are separate tests; no form submission.',queries=discovery_queries(service,area,reach))
+    return dict(version=2,scoring_method="applicable-pass-v1",reach=reach,url=page['url'],business=business,service=service,area=area,created=datetime.now(timezone.utc).isoformat(),checks=checks,summary=score(checks),pages=pages,coverage=coverage,scope='Limited public-page sample, initial HTML only; site crawl files checked once. Not a full-site audit. Lighthouse can resolve the sampled page performance check; AI discovery remains separate. No form submission.',queries=discovery_queries(service,area,reach))
 
 def lighthouse(url,key):
     url=normalize(url); public_ips(urlsplit(url).hostname,443 if url.startswith('https:') else 80)
@@ -287,5 +290,5 @@ def lighthouse(url,key):
         for issue in issues:
             items=data['audits'][issue['id']].get('details',{}).get('items',[])
             issue['elements']=[{k:str(n[k])[:250] for k in ('selector','snippet','nodeLabel') if n.get(k)} for item in items[:10] if isinstance(item,dict) and isinstance(n:=item.get('node'),dict)]
-        return {'scores':scores,'issues':issues,'metrics':metrics,'url':data.get('finalDisplayedUrl',url),'created':datetime.now(timezone.utc).isoformat()}
+        return {'scores':scores,'issues':issues,'metrics':metrics,'metric_values':{k:data['audits'][k]['numericValue'] for k in ('largest-contentful-paint','total-blocking-time','cumulative-layout-shift') if k in data['audits'] and isinstance(data['audits'][k].get('numericValue'),(int,float))},'requested_url':url,'url':data.get('finalDisplayedUrl',url),'created':datetime.now(timezone.utc).isoformat()}
     except (requests.RequestException,ValueError,KeyError,TypeError): raise ScanError('PageSpeed could not complete this test. Try again later; verify API configuration and quota.')
