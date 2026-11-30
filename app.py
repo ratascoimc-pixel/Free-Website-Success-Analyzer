@@ -68,7 +68,7 @@ def home(): return FileResponse(ROOT/'static'/'index.html')
 @app.get('/repair')
 def repair(_=Depends(private)): return FileResponse(ROOT/'repair.html')
 @app.get('/health')
-def health(): return {'ok':True,'release':'1.4.6'}
+def health(): return {'ok':True,'release':'1.5.0'}
 @app.get('/api/config')
 def config(): return {'pagespeed':True,'pagespeed_key_configured':bool(os.getenv('PAGESPEED_API_KEY')),'estimate':email_ready(),'ai_search':ai_ready()}
 @app.post('/api/scan')
@@ -98,5 +98,22 @@ def estimate(req:EstimateRequest):
     if req.website_confirm or not req.consent: raise HTTPException(422,'Please confirm you want to send the report to A1.')
     guard()
     try: return send_estimate(req.name,req.email,req.phone,req.message,req.report,req.request_id)
+    except ScanError as e: raise HTTPException(422,str(e))
+    finally: running.release()
+
+class ProfessionalScanRequest(ScanRequest):
+    max_pages:int=Field(default=12,ge=4,le=20)
+class ProfessionalSpeedRequest(SpeedRequest):
+    strategy:Literal['mobile','desktop']='mobile'
+@app.post('/api/pro/scan')
+def pro_scan(req:ProfessionalScanRequest,_=Depends(private)):
+    guard()
+    try: return scan(req.url,req.business,req.service,market(req),req.reach,req.max_pages)
+    except ScanError as e: raise HTTPException(422,str(e))
+    finally: running.release()
+@app.post('/api/pro/lighthouse')
+def pro_speed(req:ProfessionalSpeedRequest,_=Depends(private)):
+    guard()
+    try: return lighthouse(req.url,os.getenv('PAGESPEED_API_KEY'),req.strategy)
     except ScanError as e: raise HTTPException(422,str(e))
     finally: running.release()

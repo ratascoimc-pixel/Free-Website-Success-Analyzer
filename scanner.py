@@ -158,7 +158,7 @@ def score(checks):
         p=sum(c['status']=='pass' for c in items); f=sum(c['status']=='fail' for c in items)
         na=sum(c['status']=='na' for c in items); n=len(items)-na; review=n-p-f
         def percent(x): return (100 if x==n else min(99, int(100*x/n+0.5))) if n else None
-        return {'score':percent(p),'passed':p,'failed':f,'review':review,'na':na,'total':len(items),'applicable':n,'completion':percent(p+f)}
+        return {'score':percent(p),'passed':p,'failed':f,'review':review,'na':na,'total':len(items),'applicable':n,'completion':percent(p+f),'completed_pass_rate':(100 if not f else min(99,int(100*p/(p+f)+0.5))) if p+f else None}
     result=stats(checks); result['overall']=result.pop('score')
     result['categories']={cat:stats([c for c in checks if c['category']==cat]) for cat in dict.fromkeys(c['category'] for c in checks)}
     return result
@@ -235,7 +235,9 @@ def robot_policy(robots):
         return max(matched)[1] if matched else True
     return allowed
 
-def scan(url,business,service,area,reach='local'):
+def scan(url,business,service,area,reach='local',max_pages=MAX_PAGES):
+    max_pages=max(1,min(20,max_pages))
+    professional=max_pages>MAX_PAGES
     page=fetch(url)
     if not is_html(page):
         if page["status"] in (401,403):
@@ -266,28 +268,48 @@ def scan(url,business,service,area,reach='local'):
             if not primary: c['id']=hashlib.sha256(p['url'].encode()).hexdigest()[:16]+':'+c['id']
         checks.extend(cs); pages.append({'url':p['url'],'status':'scanned','primary':primary,'summary':score(cs)})
     include(page,True)
-    candidates=candidate_pages(page,sitemap); policy=robot_policy(robots); extra_deadline=time.monotonic()+12
+    candidates=candidate_pages(page,sitemap); policy=robot_policy(robots); extra_deadline=time.monotonic()+(45 if professional else 12)
     def allowed(u): return informational(u,page['url']) and policy is not None and policy(u)
     attempted=0; seen={page['url'].rstrip('/')}; eligible=[(u,source) for u,source in candidates if allowed(u)]; skipped=len(candidates)-len(eligible)
+    known={u.rstrip('/') for u,_ in candidates}|{page['url'].rstrip('/')}
+    broken=[]
     for candidate,source in eligible:
-        if attempted>=MAX_PAGES-1 or time.monotonic()>=extra_deadline: break
+        if attempted>=max_pages-1 or time.monotonic()>=extra_deadline: break
         attempted+=1
         try:
             result=fetch(candidate,MAX_BYTES,extra_deadline,allow_url=allowed)
-            if not is_html(result): raise ScanError(f'No public HTML response (HTTP {result["status"]}).')
+            if not is_html(result):
+                if result['status'] in (404,410): broken.append({'url':candidate,'status':result['status'],'source':source})
+                raise ScanError(f'No public HTML response (HTTP {result["status"]}).')
             if result['url'].rstrip('/') in seen: raise ScanError('Redirected to a page already scanned.')
             seen.add(result['url'].rstrip('/')); include(result)
+            if professional:
+                for next_url,_ in candidate_pages(result,None):
+                    key=next_url.rstrip('/')
+                    if key in known or len(known)>=300: continue
+                    known.add(key)
+                    if allowed(next_url): eligible.append((next_url,result['url']))
+                    else: skipped+=1
         except ScanError as e:
             pages.append({'url':candidate,'status':'unavailable','primary':False,'reason':str(e)})
     scanned=sum(p['status']=='scanned' for p in pages)
-    coverage={'scanned':scanned,'attempted':1+attempted,'limit':MAX_PAGES,'discovered_candidates':len(candidates),'skipped_by_policy':skipped,'selection':'Submitted page plus up to two eligible same-origin public pages from internal links or the sitemap. No login, checkout or form submissions.','site_total_known':False}
+    coverage={'scanned':scanned,'attempted':1+attempted,'limit':max_pages,'discovered_candidates':len(known)-1 if professional else len(candidates),'skipped_by_policy':skipped,'selection':('Bounded recursive crawl of eligible same-origin links and sitemap; up to '+str(max_pages)+' pages. No login, checkout or form submissions.' if professional else 'Submitted page plus up to two eligible same-origin public pages from internal links or the sitemap. No login, checkout or form submissions.'),'site_total_known':False}
     if policy is None: coverage['additional_scan_note']='Additional pages were not requested because robots.txt permission could not be established.'
     elif not candidates: coverage['additional_scan_note']='No eligible linked or sitemap pages were found in the initial HTML.'
-    return dict(version=2,scoring_method="applicable-pass-v1",reach=reach,url=page['url'],business=business,service=service,area=area,created=datetime.now(timezone.utc).isoformat(),checks=checks,summary=score(checks),pages=pages,coverage=coverage,scope='Limited public-page sample, initial HTML only; site crawl files checked once. Not a full-site audit. Lighthouse can resolve the sampled page performance check; AI discovery remains separate. No form submission.',queries=discovery_queries(service,area,reach))
+    diagnostics={}
+    if professional:
+        duplicates=[]
+        for key in ('title','description'):
+            groups={}
+            for c in checks:
+                if c['check_id']==key and c['status']=='pass': groups.setdefault(c['evidence'].strip().casefold(),[]).append(c['page_url'])
+            duplicates.extend({'check':key,'urls':urls,'value':value} for value,urls in groups.items() if len(urls)>1)
+        diagnostics={'broken_internal_pages':broken,'duplicate_metadata':duplicates,'eligible_not_attempted':max(0,len(eligible)-attempted),'note':'Supplemental diagnostics; only attempted public page links checked. Not a complete crawl or all-link test.'}
+    return dict(version=2,diagnostics=diagnostics,scoring_method="applicable-pass-v1",reach=reach,url=page['url'],business=business,service=service,area=area,created=datetime.now(timezone.utc).isoformat(),checks=checks,summary=score(checks),pages=pages,coverage=coverage,scope='Limited public-page sample, initial HTML only; site crawl files checked once. Not a full-site audit. Lighthouse can resolve the sampled page performance check; AI discovery remains separate. No form submission.',queries=discovery_queries(service,area,reach))
 
-def lighthouse(url,key):
+def lighthouse(url,key,strategy='mobile'):
     url=normalize(url); public_ips(urlsplit(url).hostname,443 if url.startswith('https:') else 80)
-    params=[('url',url),('strategy','mobile'),('category','performance'),('category','accessibility'),('category','seo'),('category','best-practices')]
+    params=[('url',url),('strategy',strategy),('category','performance'),('category','accessibility'),('category','seo'),('category','best-practices')]
     if key: params.append(('key',key))
     try:
         r=requests.get('https://www.googleapis.com/pagespeedonline/v5/runPagespeed',params=params,timeout=(5,95)); 
@@ -304,5 +326,7 @@ def lighthouse(url,key):
         for issue in issues:
             items=data['audits'][issue['id']].get('details',{}).get('items',[])
             issue['elements']=[{k:str(n[k])[:250] for k in ('selector','snippet','nodeLabel') if n.get(k)} for item in items[:10] if isinstance(item,dict) and isinstance(n:=item.get('node'),dict)]
-        return {'scores':scores,'issues':issues,'metrics':metrics,'metric_values':{k:data['audits'][k]['numericValue'] for k in ('largest-contentful-paint','total-blocking-time','cumulative-layout-shift') if k in data['audits'] and isinstance(data['audits'][k].get('numericValue'),(int,float))},'requested_url':url,'url':data.get('finalDisplayedUrl',url),'created':datetime.now(timezone.utc).isoformat()}
+            if issue['id']=='errors-in-console':
+                issue['details']=[{k:str(item[k])[:350] for k in ('source','description','url','line','column') if k in item} for item in items[:10] if isinstance(item,dict)]
+        return {'strategy':strategy,'scores':scores,'issues':issues,'metrics':metrics,'metric_values':{k:data['audits'][k]['numericValue'] for k in ('largest-contentful-paint','total-blocking-time','cumulative-layout-shift') if k in data['audits'] and isinstance(data['audits'][k].get('numericValue'),(int,float))},'requested_url':url,'url':data.get('finalDisplayedUrl',url),'created':datetime.now(timezone.utc).isoformat()}
     except (requests.RequestException,ValueError,KeyError,TypeError): raise ScanError('PageSpeed could not complete this test. Try again later; verify API configuration and quota.')

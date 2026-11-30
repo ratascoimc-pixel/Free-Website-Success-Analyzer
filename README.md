@@ -1,10 +1,10 @@
-# A1 Website Success Analyzer — v1.4.6 pilot
+# A1 Website Success Analyzer — v1.5.0
 
 A standalone web application for A1 Advertising Designs. It includes a public analyzer and a password-protected staff Repair Center. The current A1 website is unchanged. The logo is loaded from the existing A1 website's actual logo file; the estimate buttons open a report-aware estimate form.
 
 ## Update the existing Render deployment
 
-Extract the ZIP and upload its contents directly to the repository root (where app.py and requirements.txt already are). Keep the Render Root Directory blank; no environment variable changes. Check /health and the footer for 1.4.6.
+Extract the ZIP and upload its contents directly to the repository root (where app.py and requirements.txt already are). Keep the Render Root Directory blank; no environment variable changes. Check /health and the footer for 1.5.0.
 
 ## Start on Windows (local test)
 
@@ -23,7 +23,7 @@ Extract the ZIP and upload its contents directly to the repository root (where a
 
 - Fetches the submitted public HTML page and samples up to two additional same-origin informational pages, selected from internal links and the sitemap, with DNS validation, public IP pinning, restricted ports, redirect validation, and a robots.txt policy for additional pages. Extra pages are skipped if the policy is unavailable; checkout, account, and action paths are excluded. The report lists sampled and unavailable URLs. It does not claim to crawl the entire site. It checks an origin robots.txt and a same-host declared sitemap or /sitemap.xml. Requests are read-only; query strings and fragments are stripped. Robots.txt presence does not establish crawler permission or actual indexing. No site changes or form submissions.
 - Checks title, meta description, main heading, canonical presence, indexing directives, structured data syntax, image alt attributes, language, apparent control names, zoom restrictions, viewport, HTTPS, and apparent contact paths. Also flags manual reviews of content, layout, headers, accessibility and conversion flows. Initial HTML only; JS-rendered content may be missed. Some checks are heuristics, not formal conformance tests.
-- Reports show an applicable-check audit score (passed divided by all applicable checks), counts and verification completion. Pending checks lower the score; explicit not-applicable checks are excluded. 100% requires all applicable checks passed and only describes the sampled checks. Site-level crawl and identity checks are counted once. Each finding identifies its page; comparisons flag changed page scope or check sets.
+- The public report shows completed-test pass rate and assessment coverage separately. JSON and private comparison preserve the stricter applicable-check score. Explicit not-applicable checks are excluded. 100% requires all applicable checks passed and only describes the sampled checks. Site-level crawl and identity checks are counted once. Each finding identifies its page; comparisons flag changed page scope or check sets.
 - Optional Google PageSpeed Insights runs a separate mobile Lighthouse report (performance, accessibility, SEO and best practices) using an optional server-side key. Actual API availability/quotas are not validated in the offline development environment. Dedicated browser/axe-core WCAG test runner is not included in this pilot; Lighthouse and manual review are the rendered testing path.
 - Accepts custom typed or dictated search questions and provides links to Google Search, ChatGPT, Gemini, Perplexity and Copilot. The operator records actual observations and evidence manually. An optional OpenAI web-search API test runs one custom question at a time and records the actual answer, cited URLs, name and domain matches. It does not test the ChatGPT consumer interface, scrape search engines, or measure Google ranking automatically. Gemini, Perplexity and Copilot remain manual.
 - Downloads JSON reports and offers print/save PDF. The estimate form sends the entire current report as a JSON attachment through Resend, with customer contact information and reply-to address, after explicit customer consent. The attachment includes all sampled page results and consented customer contact details. The browser keeps the report if delivery cannot be confirmed and offers a download/contact fallback, including consented contact details. Provider failures log only the HTTP status (not credentials or customer data) for troubleshooting. The report is customer-submitted and must be verified before quoting. There is no database, durable estimate queue, analytics collection, or recurring monitoring job in this pilot. The application keeps report data in browser memory; hosting providers can retain normal request/access logs. Avoid entering confidential information.
@@ -88,3 +88,11 @@ Baseline header verification evaluates positive HTTPS HSTS max-age, nosniff, and
 
 ## v1.4.6 — report workflow
 - Lighthouse is immediately below the audit summary and immediately before the report action panel. The action panel shows completed test counts and links to AI discovery. Exports and email submission wait for active tests, but unavailable or skipped tests do not block a report. All v1.4.5 security checks remain intact.
+
+## v1.5.0 — commercial workflow
+- Public: completed-test pass rate and coverage are separate; the strict score is retained in JSON. Run all missing mobile Lighthouse tests with one button.
+- Private: `/repair` (existing HTTP Basic credentials) now includes a bounded professional crawl (4–20 pages, 45-second additional-page budget), attempted broken internal page links, duplicate metadata and batch mobile/desktop Lighthouse. The same-scope follow-up action retains the original scan limit. Both professional endpoints require staff authentication.
+- No automatic manual passes. Import the separate desktop evidence JSON into the follow-up verification area. Record actual results with evidence; save the job after testing. Desktop results do not change the mobile score.
+- Professional crawling still does not guarantee whole-site coverage; protected and excluded URLs, timeouts and unattempted URLs remain outside the sample. Browser helper runs locally, not on the public server. No form submissions without explicit manual authorization.
+- Existing Render environment and deployment settings remain unchanged. If Repair Center returns 503, set REPAIR_PASSWORD (at least 16 characters) in Render; optional REPAIR_USERNAME defaults to admin. Do not share secrets.
+- Tests: `python -m pytest -q` (44 tests), `node test_scoring.js`. Live Google API, email delivery and Render deployment require live validation.
