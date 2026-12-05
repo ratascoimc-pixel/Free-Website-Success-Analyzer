@@ -36,3 +36,33 @@ def test_recursive_crawl():
     assert r['diagnostics']['broken_internal_pages'][0]['status']==404
     assert r['diagnostics']['duplicate_metadata']
     assert all('/private' not in p['url'] for p in r['pages'])
+
+
+def test_reference_findings_group_sources_and_distinguish_unverified():
+    from scanner import reference_checks
+
+    base = 'https://example.com/'
+    second = base + 'services'
+    pages = [
+        {'url': base, 'body': b'<a href="/gone">Book now</a><img src="/missing.png" alt="Shop"><a href="/rates.pdf" download>Rates</a><a href="/search?q=private">Search</a>'},
+        {'url': second, 'body': b'<a href="/gone">Booking</a><a href="/busy">Help</a><a href="https://other.example.org/">External</a>'},
+    ]
+    codes = {'gone': 404, 'missing.png': 410, 'rates.pdf': 200, 'busy': 403}
+
+    def fetch(url, **kwargs):
+        assert kwargs['headers_only'] and kwargs['allow_url'](url)
+        return {'status': codes[url.removeprefix(base)]}
+
+    with patch('scanner.fetch', side_effect=fetch) as mocked:
+        checks, responsive = reference_checks(pages, {}, lambda _: True, False)
+    assert mocked.call_count == 4
+    assert len(responsive) == 1
+    assert len(checks) == 3
+    assert 'Book now' in checks[0]['evidence'] and 'Booking' in checks[0]['evidence']
+    assert 'HTTP 410' in checks[1]['evidence']
+    assert checks[2]['status'] == 'review'
+    assert '1 eligible destinations remain unverified' in checks[2]['evidence']
+
+    with patch('scanner.fetch', return_value={'status': 200}):
+        _, followup = reference_checks(pages, {}, lambda _: True, False)
+    assert checks[0]['id'] in followup

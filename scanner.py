@@ -45,7 +45,7 @@ class PinnedHTTPS(PinnedHTTP):
     def connect(self):
         super().connect(); self.sock=ssl.create_default_context().wrap_socket(self.sock,server_hostname=self.host)
 
-def fetch(url,limit=MAX_BYTES,deadline=None,allow_url=None):
+def fetch(url,limit=MAX_BYTES,deadline=None,allow_url=None,headers_only=False):
     deadline=deadline or time.monotonic()+18
     for _ in range(5):
         if allow_url and not allow_url(url): raise ScanError("Additional page redirect was outside the permitted scan scope.")
@@ -56,11 +56,13 @@ def fetch(url,limit=MAX_BYTES,deadline=None,allow_url=None):
         conn=(PinnedHTTPS if port==443 else PinnedHTTP)(p.hostname,ips[0],port,min(5,remaining))
         started=time.monotonic()
         try:
-            conn.request('GET',p.path or '/',headers={'User-Agent':'A1WebsiteSuccessAnalyzer/1.0 (public website audit)','Accept':'text/html,application/xhtml+xml,text/plain,application/xml,text/xml','Accept-Encoding':'identity','Connection':'close'})
+            conn.request('GET',p.path or '/',headers={'User-Agent':'A1WebsiteSuccessAnalyzer/1.0 (public website audit)','Accept':('*/*' if headers_only else 'text/html,application/xhtml+xml,text/plain,application/xml,text/xml'),'Accept-Encoding':'identity','Connection':'close'})
             r=conn.getresponse(); headers={k.lower():v for k,v in r.getheaders()}
             if r.status in (301,302,303,307,308):
                 if not headers.get('location'): raise ScanError('Redirect without destination.')
                 url=urljoin(url,headers['location']); continue
+            if headers_only:
+                return {'url':url,'status':r.status,'headers':headers,'body':b'', 'ms':round((time.monotonic()-started)*1000)}
             data=bytearray()
             while len(data)<=limit:
                 if time.monotonic()>deadline: raise ScanError('The website took too long to respond.')
@@ -235,6 +237,109 @@ def robot_policy(robots):
         return max(matched)[1] if matched else True
     return allowed
 
+ASSET_PATH = re.compile(r'\.(?:avif|gif|ico|jpe?g|png|svg|webp|pdf|docx?|xlsx?|pptx?|zip|csv)$', re.I)
+
+def reference_checks(pages, responses, policy, professional, paused=False):
+    """Check unique public destinations referenced by the scanned HTML."""
+    base = pages[0]['url']
+    targets = {}
+    excluded = 0
+
+    def allowed(url):
+        parsed = urlsplit(url)
+        return (
+            policy is not None and origin(url) == origin(base)
+            and not parsed.query and not parsed.fragment
+            and not UNSAFE_PATH.search(unquote(parsed.path))
+            and policy(url)
+        )
+
+    for page in pages:
+        soup = parse_html(page['body'])
+        base_tag = soup.find('base', href=True)
+        page_base = page['url']
+        if base_tag:
+            try:
+                page_base = urljoin(page_base, base_tag['href'])
+            except ValueError:
+                continue
+        for element in soup.select('a[href], img[src]'):
+            image = element.name == 'img'
+            raw = element['src' if image else 'href'].strip()
+            if not raw or raw.startswith('#'):
+                continue
+            try:
+                absolute = urljoin(page_base, raw)
+                parts = urlsplit(absolute)
+                if parts.scheme not in ('http', 'https'):
+                    continue
+                if parts.query:
+                    excluded += 1
+                    continue
+                url = normalize(absolute)
+                asset = image or element.has_attr('download') or bool(ASSET_PATH.search(parts.path))
+                if not allowed(url) or (not asset and not informational(url, base)):
+                    excluded += 1
+                    continue
+            except (ValueError, ScanError):
+                excluded += 1
+                continue
+            label = (element.get('alt', '') if image else element.get('aria-label') or element.get_text(' ', strip=True)).strip()[:100]
+            references = targets.setdefault(url, {})
+            if page['url'] not in references or label and not references[page['url']]:
+                references[page['url']] = label
+
+    checks = []
+    requests_left = 40 if professional else 12
+    deadline = time.monotonic() + (15 if professional else 6)
+    responsive_ids = []
+    tested = 0
+    for target, sources in targets.items():
+        response = responses.get(target)
+        if response is None and not paused and requests_left and time.monotonic() < deadline:
+            requests_left -= 1
+            try:
+                response = fetch(target, deadline=deadline, allow_url=allowed, headers_only=True)
+            except ScanError:
+                continue
+        if response is None:
+            continue
+        code = response['status']
+        if code in (429, 503):
+            paused = True
+        if code not in (404, 410) and not 200 <= code < 300:
+            continue
+        tested += 1
+        check_id = 'reference:' + hashlib.sha256(target.encode()).hexdigest()[:24]
+        if 200 <= code < 300:
+            responsive_ids.append(check_id)
+            continue
+        references = '; '.join(
+            f'{source} ({label})' if label else source for source, label in sources.items()
+        )
+        checks.append({
+            'id': check_id,
+            'category': 'Website troubleshooting', 'title': 'Broken link or missing resource',
+            'status': 'fail', 'priority': 'high',
+            'scope': 'site', 'page_url': target,
+            'evidence': f'HTTP {code} for {target}. Referenced on {len(sources)} scanned page(s): {references}.',
+            'fix': 'Update the link or file reference on the listed pages, restore the missing resource, or redirect to the intended replacement. Run the same scan again.',
+        })
+
+    unchecked = len(targets) - tested
+    status = 'review' if unchecked or excluded or policy is None or not targets else 'pass'
+    checks.append({
+        'id': 'reference-coverage', 'category': 'Website troubleshooting',
+        'title': 'Link and resource test coverage', 'status': status, 'priority': 'medium',
+        'scope': 'site', 'page_url': base,
+        'evidence': f'{tested} of {len(targets)} eligible destinations returned a usable result, including {len(checks)} confirmed missing. '
+                    f'{unchecked} eligible destinations remain unverified. {excluded} references were outside the automated scope. '
+                    'Scope: public same-origin URLs in sampled HTML. External links, query-string links, private and transactional paths, and browser-only links need manual review.',
+        'fix': 'Check unverified customer links and media in a browser. Test the exact ad URL, then follow the phone, booking or inquiry path on mobile.',
+    })
+    return checks, responsive_ids
+
+
 def scan(url,business,service,area,reach='local',max_pages=MAX_PAGES):
     max_pages=max(1,min(20,max_pages))
     professional=max_pages>MAX_PAGES
@@ -257,7 +362,7 @@ def scan(url,business,service,area,reach='local',max_pages=MAX_PAGES):
             if urlsplit(candidate).hostname==urlsplit(base).hostname: target=candidate
     try: sitemap=fetch(target,512000,deadline)
     except ScanError: pass
-    checks=[]; pages=[]
+    checks=[]; pages=[]; scanned_pages=[]; responses={page["url"]:page}
     def include(p,primary=False):
         cs=analyze(p,robots,sitemap)
         if not primary: cs=[c for c in cs if c['id'] not in SITE_CHECKS]
@@ -266,18 +371,22 @@ def scan(url,business,service,area,reach='local',max_pages=MAX_PAGES):
             if c['id'] in SITE_CHECKS: c['scope']='site'
             else: c['scope']='page'
             if not primary: c['id']=hashlib.sha256(p['url'].encode()).hexdigest()[:16]+':'+c['id']
+        scanned_pages.append(p)
         checks.extend(cs); pages.append({'url':p['url'],'status':'scanned','primary':primary,'summary':score(cs)})
     include(page,True)
     candidates=candidate_pages(page,sitemap); policy=robot_policy(robots); extra_deadline=time.monotonic()+(45 if professional else 12)
     def allowed(u): return informational(u,page['url']) and policy is not None and policy(u)
     attempted=0; seen={page['url'].rstrip('/')}; eligible=[(u,source) for u,source in candidates if allowed(u)]; skipped=len(candidates)-len(eligible)
     known={u.rstrip('/') for u,_ in candidates}|{page['url'].rstrip('/')}
-    broken=[]
+    broken=[]; paused=False
     for candidate,source in eligible:
         if attempted>=max_pages-1 or time.monotonic()>=extra_deadline: break
         attempted+=1
         try:
             result=fetch(candidate,MAX_BYTES,extra_deadline,allow_url=allowed)
+            responses[candidate]=result
+            responses.setdefault(result["url"],result)
+            if result["status"] in (429,503): paused=True
             if not is_html(result):
                 if result['status'] in (404,410): broken.append({'url':candidate,'status':result['status'],'source':source})
                 raise ScanError(f'No public HTML response (HTTP {result["status"]}).')
@@ -292,6 +401,7 @@ def scan(url,business,service,area,reach='local',max_pages=MAX_PAGES):
                     else: skipped+=1
         except ScanError as e:
             pages.append({'url':candidate,'status':'unavailable','primary':False,'reason':str(e)})
+        if paused: break
     scanned=sum(p['status']=='scanned' for p in pages)
     coverage={'scanned':scanned,'attempted':1+attempted,'limit':max_pages,'discovered_candidates':len(known)-1 if professional else len(candidates),'skipped_by_policy':skipped,'selection':('Bounded recursive crawl of eligible same-origin links and sitemap; up to '+str(max_pages)+' pages. No login, checkout or form submissions.' if professional else 'Submitted page plus up to two eligible same-origin public pages from internal links or the sitemap. No login, checkout or form submissions.'),'site_total_known':False}
     if policy is None: coverage['additional_scan_note']='Additional pages were not requested because robots.txt permission could not be established.'
@@ -305,6 +415,22 @@ def scan(url,business,service,area,reach='local',max_pages=MAX_PAGES):
                 if c['check_id']==key and c['status']=='pass': groups.setdefault(c['evidence'].strip().casefold(),[]).append(c['page_url'])
             duplicates.extend({'check':key,'urls':urls,'value':value} for value,urls in groups.items() if len(urls)>1)
         diagnostics={'broken_internal_pages':broken,'duplicate_metadata':duplicates,'eligible_not_attempted':max(0,len(eligible)-attempted),'note':'Supplemental diagnostics; only attempted public page links checked. Not a complete crawl or all-link test.'}
+    if professional:
+        for duplicate in duplicates:
+            urls = sorted(duplicate['urls'])
+            key = duplicate['check']
+            checks.append({
+                'id': 'duplicate:' + key + ':' + hashlib.sha256('\n'.join(urls).encode()).hexdigest()[:24],
+                'category': 'Website troubleshooting', 'title': f'Duplicate page {key}',
+                'status': 'fail', 'priority': 'medium', 'scope': 'site', 'page_url': page['url'],
+                'evidence': f'The same {key} was found on {len(urls)} scanned pages: ' + '; '.join(urls),
+                'fix': f'Give each distinct page a {key} describing its content, or review whether duplicate pages should be consolidated.',
+            })
+    references, responsive_ids = reference_checks(scanned_pages,responses,policy,professional,paused)
+    checks.extend(references)
+    for check in checks:
+        check.setdefault('check_id', check['id'])
+    diagnostics['responding_reference_ids'] = responsive_ids
     return dict(version=2,diagnostics=diagnostics,scoring_method="applicable-pass-v1",reach=reach,url=page['url'],business=business,service=service,area=area,created=datetime.now(timezone.utc).isoformat(),checks=checks,summary=score(checks),pages=pages,coverage=coverage,scope='Limited public-page sample, initial HTML only; site crawl files checked once. Not a full-site audit. Lighthouse can resolve the sampled page performance check; AI discovery remains separate. No form submission.',queries=discovery_queries(service,area,reach))
 
 def lighthouse(url,key,strategy='mobile'):

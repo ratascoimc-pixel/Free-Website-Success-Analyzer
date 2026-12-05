@@ -1,10 +1,10 @@
-# A1 Website Success Analyzer — v1.5.0
+# A1 Website Success Analyzer — v1.6.1
 
 A standalone web application for A1 Advertising Designs. It includes a public analyzer and a password-protected staff Repair Center. The current A1 website is unchanged. The logo is loaded from the existing A1 website's actual logo file; the estimate buttons open a report-aware estimate form.
 
 ## Update the existing Render deployment
 
-Extract the ZIP and upload its contents directly to the repository root (where app.py and requirements.txt already are). Keep the Render Root Directory blank; no environment variable changes. Check /health and the footer for 1.5.0.
+Extract the ZIP and upload its contents directly to the repository root (where app.py and requirements.txt already are). Keep the Render Root Directory blank; no environment variable changes. Check /health and the footer for 1.6.1.
 
 ## Start on Windows (local test)
 
@@ -20,6 +20,8 @@ Extract the ZIP and upload its contents directly to the repository root (where a
 4. Deploy and use Render's assigned HTTPS address. First run `/health`, then the public page and `/repair`. Test your own four websites and review the findings. Once happy, add a link or button from the existing Netlify A1 site to the Render URL (replace `YOUR-RENDER-URL` with the actual assigned URL): `<a href="https://YOUR-RENDER-URL">Free Website Success Analyzer</a>`. No need to move the existing site. You can use a custom subdomain later.
 
 ## What actually runs
+
+- Troubleshooting checks eligible same-origin links, image sources and file downloads found in sampled HTML. Repeated 404 or 410 destinations are grouped with their referring pages and labels. The free scan makes up to 12 additional destination requests and the staff scan up to 40 within their scan budgets. Blocked responses, timeouts and excluded destinations are reported as unverified or outside coverage. Staff can rescan a repair and see whether a previously missing destination responded successfully.
 
 - Fetches the submitted public HTML page and samples up to two additional same-origin informational pages, selected from internal links and the sitemap, with DNS validation, public IP pinning, restricted ports, redirect validation, and a robots.txt policy for additional pages. Extra pages are skipped if the policy is unavailable; checkout, account, and action paths are excluded. The report lists sampled and unavailable URLs. It does not claim to crawl the entire site. It checks an origin robots.txt and a same-host declared sitemap or /sitemap.xml. Requests are read-only; query strings and fragments are stripped. Robots.txt presence does not establish crawler permission or actual indexing. No site changes or form submissions.
 - Checks title, meta description, main heading, canonical presence, indexing directives, structured data syntax, image alt attributes, language, apparent control names, zoom restrictions, viewport, HTTPS, and apparent contact paths. Also flags manual reviews of content, layout, headers, accessibility and conversion flows. Initial HTML only; JS-rendered content may be missed. Some checks are heuristics, not formal conformance tests.
@@ -89,7 +91,7 @@ Baseline header verification evaluates positive HTTPS HSTS max-age, nosniff, and
 ## v1.4.6 — report workflow
 - Lighthouse is immediately below the audit summary and immediately before the report action panel. The action panel shows completed test counts and links to AI discovery. Exports and email submission wait for active tests, but unavailable or skipped tests do not block a report. All v1.4.5 security checks remain intact.
 
-## v1.5.0 — commercial workflow
+## v1.6.1 — commercial workflow
 - Public: completed-test pass rate and coverage are separate; the strict score is retained in JSON. Run all missing mobile Lighthouse tests with one button.
 - Private: `/repair` (existing HTTP Basic credentials) now includes a bounded professional crawl (4–20 pages, 45-second additional-page budget), attempted broken internal page links, duplicate metadata and batch mobile/desktop Lighthouse. The same-scope follow-up action retains the original scan limit. Both professional endpoints require staff authentication.
 - No automatic manual passes. Import the separate desktop evidence JSON into the follow-up verification area. Record actual results with evidence; save the job after testing. Desktop results do not change the mobile score.

@@ -93,7 +93,8 @@ def test_sample_scope_and_completion():
     sitemap={**page(b'<urlset><url><loc>https://example.com/contact</loc></url></urlset>'),'url':'https://example.com/sitemap.xml'}
     servicepage={**page(BAD),'url':'https://example.com/services'}
     contactpage={**page(GOOD),'url':'https://example.com/contact'}
-    lookup={x['url']:x for x in [homepage,robots,sitemap,servicepage,contactpage]}
+    hero={**page(b''),'url':'https://example.com/hero.jpg'}
+    lookup={x['url']:x for x in [homepage,robots,sitemap,servicepage,contactpage,hero]}
     with patch('scanner.fetch',side_effect=lambda u,*a,**kw:lookup[normalize(u)]) as f:
         r=scan('example.com','Example','design','Worldwide','worldwide')
     assert r['version']==2 and r['coverage']['scanned']==3==MAX_PAGES
@@ -103,12 +104,12 @@ def test_sample_scope_and_completion():
     assert any(c['status']=='fail' and c['page_url']==servicepage['url'] for c in r['checks'])
     assert r['summary']['total']==len(r['checks'])
     assert r['summary']['completion']==round(100*(r['summary']['passed']+r['summary']['failed'])/r['summary']['applicable'])
-    assert len(f.call_args_list)==5
+    assert len(f.call_args_list)==6
 
 def test_unavailable_page_is_not_pass():
     home=page(GOOD+b'<nav><a href="/contact">Contact</a></nav>')
     robots={**page(b'User-agent: *\nAllow: /'),'url':'https://example.com/robots.txt'}
-    with patch('scanner.fetch',side_effect=[home,robots,ScanError('missing'),ScanError('timeout')]):
+    with patch('scanner.fetch',side_effect=[home,robots,ScanError('missing'),ScanError('timeout'),page(b''),ScanError('timeout')]):
         r=scan('example.com','Example','design','US','national')
     assert r['coverage']['scanned']==1 and r['coverage']['attempted']==2
     assert r['pages'][1]['status']=='unavailable'
