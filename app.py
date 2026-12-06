@@ -3,7 +3,7 @@ from typing import Literal
 from collections import deque
 from pathlib import Path
 from fastapi import FastAPI, HTTPException, Depends, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, HTMLResponse
 from fastapi.security import HTTPBasic,HTTPBasicCredentials
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel,Field
@@ -35,7 +35,7 @@ async def headers(request:Request,call_next):
         except ValueError: return JSONResponse({'detail':'Invalid request'},status_code=400)
         if len(await request.body())>max_body: return JSONResponse({'detail':'Request too large'},status_code=413)
     response=await call_next(request)
-    response.headers.update({'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https://a1advertisingdesigns.com; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",'Cache-Control':'no-store'})
+    response.headers.update({'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https://a1advertisingdesigns.com; connect-src 'self'; manifest-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",'Cache-Control':'no-store'})
     return response
 
 class ScanRequest(BaseModel):
@@ -63,10 +63,16 @@ def market(req):
     if not area: raise HTTPException(422,'Enter your service area or country.')
     return area
 class SpeedRequest(BaseModel): url:str=Field(min_length=4,max_length=1800)
+
+def branded_page(path,stem):
+    content=path.read_text(encoding='utf-8')
+    links=f'<link rel="icon" href="/static/{stem}.ico"><link rel="apple-touch-icon" href="/static/{stem}-192.png"><link rel="manifest" href="/static/{stem}.webmanifest">'
+    return HTMLResponse(content.replace('</head>',links+'</head>',1))
+
 @app.get('/')
-def home(): return FileResponse(ROOT/'static'/'index.html')
+def home(): return branded_page(ROOT/'static'/'index.html','mk1-analyzer')
 @app.get('/repair')
-def repair(_=Depends(private)): return FileResponse(ROOT/'repair.html')
+def repair(_=Depends(private)): return branded_page(ROOT/'repair.html','mk1-repair')
 @app.get('/health')
 def health(): return {'ok':True,'release':'1.6.1'}
 @app.get('/api/config')

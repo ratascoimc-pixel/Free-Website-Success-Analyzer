@@ -1,0 +1,24 @@
+{
+  "id": "/",
+  "name": "Website Analyzer",
+  "short_name": "Website Analyzer",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#080d15",
+  "theme_color": "#080d15",
+  "icons": [
+    {
+      "src": "/static/mk1-analyzer-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/static/mk1-analyzer-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
