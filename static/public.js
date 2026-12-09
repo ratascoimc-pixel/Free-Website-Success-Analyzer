@@ -17,12 +17,54 @@ $('pagelist').replaceChildren();for(const p of report.pages){const row=node('art
 const sorted=[...report.checks].sort((a,b)=>(a.priority==='high'?-1:0)-(b.priority==='high'?-1:0));$('findings').replaceChildren();$('reviews').replaceChildren();$('passedchecks').replaceChildren();const fails=sorted.filter(c=>c.status==='fail'),reviews=sorted.filter(c=>c.status==='review');if(!fails.length)$('findings').append(node('p','No failures detected in the automated checks performed on the sampled pages.','note'));fails.forEach(c=>$('findings').append(finding(c)));if(!reviews.length)$('reviews').append(node('p','No review-only items in this initial scan.'));reviews.forEach(c=>$('reviews').append(finding(c)));const detail=node('details');detail.append(node('summary','View '+s.passed+' passed checks'));sorted.filter(x=>x.status==='pass').forEach(c=>detail.append(finding(c)));$('passedchecks').append(detail);const na=sorted.filter(c=>c.status==='na');if(na.length){const d=node('details');d.append(node('summary','View '+na.length+' not-applicable initial HTML checks'));na.forEach(c=>d.append(finding(c)));$('passedchecks').append(d)}}
 function render(){renderScores();$('speedpage').disabled=false;$('speedpage').replaceChildren();for(const p of report.pages.filter(p=>p.status==='scanned')){const opt=node('option',p.url);opt.value=p.url;$('speedpage').append(opt)}$('aiquery').value='';$('queryselect').value='';refreshQuestion();$('speedresults').replaceChildren();$('psilink').href='https://pagespeed.web.dev/analysis?url='+encodeURIComponent(report.url)+'&form_factor=mobile';$('speedstatus').textContent=speedEnabled?'Not tested yet — run the mobile test below.':'Lighthouse is not configured on this server yet.';$('speedbtn').disabled=!speedEnabled;$('speedall').disabled=!speedEnabled;showObservations();renderAI();refreshEstimate()}
 function showObservations(){const el=$('observations');el.replaceChildren();if(!report.observations.length){el.append(node('p','No discovery observations recorded. Status: not tested.','note'));return}const t=node('table');const h=node('thead');const row=node('tr');['Platform','Query','Result','Evidence','Date'].forEach(x=>row.append(node('th',x)));h.append(row);t.append(h);const body=node('tbody');report.observations.forEach(o=>{const r=node('tr');[o.platform,o.query,o.outcome,o.evidence,new Date(o.created).toLocaleDateString()].forEach(x=>r.append(node('td',x)));body.append(r)});t.append(body);const wrapper=node('div',undefined,'table-scroll');wrapper.append(t);el.append(wrapper)}
-$('scanform').addEventListener('submit',async e=>{e.preventDefault();$('scanbtn').disabled=true;$('status').textContent='Checking up to three eligible public pages and crawl files…';$('status').className='status';$('report').hidden=true;speedRequest++;lighthouseBusy=false;scanGeneration++;stopVoice();$('estimatepanel').hidden=true;estimateId=null;estimateFailed=false;try{report=await api('/api/scan',Object.fromEntries(new FormData(e.target)));report.observations=[];report.ai_discovery=[];report.lighthouse_by_page={};render();$('status').textContent='Scan complete. Review the findings below.'}catch(err){report=null;$('status').textContent=err.message;$('status').className='status error'}finally{$('scanbtn').disabled=false}});
+$('scanform').addEventListener('submit', async e => {
+  e.preventDefault();
+  if ($('scanbtn').disabled) return;
+  $('scanbtn').disabled = true;
+  $('status').textContent = 'Checking up to three eligible public pages and crawl files…';
+  $('status').className = 'status';
+  $('report').hidden = true;
+  speedRequest++;
+  lighthouseBusy = false;
+  scanGeneration++;
+  stopVoice();
+  $('estimatepanel').hidden = true;
+  estimateId = null;
+  estimateFailed = false;
+  try {
+    report = await api('/api/scan', Object.fromEntries(new FormData(e.target)));
+    report.observations = [];
+    report.ai_discovery = [];
+    report.lighthouse_by_page = {};
+    await configReady;
+    render();
+    $('aiquery').value = customerQuestion(report);
+    refreshQuestion();
+    $('status').textContent = 'Website scan complete. Running mobile Lighthouse and AI discovery where available…';
+    await Promise.all([runRemainingMobileTests(), runDiscovery()]);
+    const mobileCount = Object.keys(report.lighthouse_by_page).length;
+    const pagesScanned = report.pages.filter(page => page.status === 'scanned').length;
+    $('status').textContent = mobileCount === pagesScanned && report.ai_discovery.length
+      ? 'All checks complete. View your results or request an estimate below.'
+      : 'Your report is ready. See which Lighthouse and AI checks completed below.';
+  } catch (err) {
+    report = null;
+    $('status').textContent = err.message;
+    $('status').className = 'status error';
+  } finally {
+    $('scanbtn').disabled = false;
+  }
+});
+function customerQuestion({service, area}) {
+  return area ? `Where can I find a business that offers ${service} in ${area}?`
+    : `Where can I find a business that offers ${service}?`;
+}
+
 $('download').addEventListener('click',()=>report&&!aiBusy&&!lighthouseBusy&&download(report,'A1-website-report.json'));$('print').addEventListener('click',()=>{if(!aiBusy&&!lighthouseBusy)window.print()});$('observation').addEventListener('submit',e=>{e.preventDefault();report.observations.push({platform:$('platform').value,query:$('queryselect').value.trim(),outcome:$('outcome').value,evidence:$('evidence').value,created:new Date().toISOString()});$('evidence').value='';showObservations()});
-function renderSpeed(result){$('speedresults').replaceChildren();if(!result)return;$('speedresults').append(node('p','Tested URL: '+result.url,'small'));const grid=node('div',undefined,'grid');Object.entries(result.scores).forEach(([k,v])=>{const card=node('div',undefined,'metric');card.append(node('h3',k),node('div',v===null?'N/A':v+'/100','num'));grid.append(card)});$('speedresults').append(grid);if(Object.keys(result.metrics||{}).length){const m=node('div',undefined,'finding');m.append(node('h3','Measured mobile lab metrics'));Object.entries(result.metrics).forEach(([k,v])=>m.append(node('p',k.replaceAll('-',' ')+': '+v)));$('speedresults').append(m)}result.issues.forEach(i=>{const f=node('div',undefined,'finding');f.append(node('strong',i.title),node('p',i.description,'small'));(i.elements||[]).forEach(el=>f.append(node('p',[el.selector,el.snippet,el.nodeLabel].filter(Boolean).join(' • '),'small')));(i.details||[]).forEach(d=>f.append(node('p',Object.values(d).join(' • '),'small')));$('speedresults').append(f)});}
+function renderSpeed(result){$('speedresults').replaceChildren();if(!result)return;$('speedresults').append(node('p','Tested URL: '+result.url,'small'));const grid=node('div',undefined,'grid');Object.entries(result.scores).forEach(([k,v])=>{const card=node('div',undefined,'metric');card.append(node('h3',k),node('div',v===null?'N/A':v+'/100','num'));grid.append(card)});$('speedresults').append(grid);if(Object.keys(result.metrics||{}).length){const m=node('div',undefined,'finding');m.append(node('h3','Measured mobile lab metrics'));Object.entries(result.metrics).forEach(([k,v])=>m.append(node('p',k.replaceAll('-',' ')+': '+v)));$('speedresults').append(m)}if(!result.issues.length)return;const details=node('details');details.append(node('summary', 'View '+result.issues.length+' Lighthouse findings'));result.issues.forEach(i=>{const f=node('div',undefined,'finding');f.append(node('strong',i.title),node('p',i.description,'small'));(i.elements||[]).forEach(el=>f.append(node('p',[el.selector,el.snippet,el.nodeLabel].filter(Boolean).join(' • '),'small')));(i.details||[]).forEach(d=>f.append(node('p',Object.values(d).join(' • '),'small')));details.append(f)});$('speedresults').append(details);}
 $('speedbtn').addEventListener('click',async()=>{if(!report)return;const id=++speedRequest;const page=$('speedpage').value;lighthouseBusy=true;refreshEstimate();$('speedbtn').disabled=true;$('speedall').disabled=true;$('speedpage').disabled=true;$('speedstatus').textContent='Running mobile Lighthouse. This may take a minute or two.';try{const result=await api('/api/lighthouse',{url:page});if(id!==speedRequest)return;if(!A1Score.samePage(result.url,page))throw Error('Final URL did not match the scanned page.');report.lighthouse_by_page[page]=result;if(page===report.url)report.lighthouse=result;const matched=A1Score.applyLighthouse(report,page,result);renderScores();delete report.lighthouse_error;renderSpeed(result);$('speedstatus').textContent=matched?'Lighthouse results received. Pass rate and assessment coverage updated.':'Lighthouse results received, but final URL did not match the scanned page; score unchanged.'}catch(e){if(id===speedRequest){report.lighthouse_error={message:e.message,page_url:page,created:new Date().toISOString()};$('speedstatus').textContent=e.message+(report.lighthouse_by_page[page]?' Previous successful results retained.':'')}}finally{if(id===speedRequest){lighthouseBusy=false;$('speedbtn').disabled=!speedEnabled;$('speedall').disabled=!speedEnabled;$('speedpage').disabled=false;refreshEstimate()}}});
 $('speedpage').addEventListener('change',()=>{$('psilink').href='https://pagespeed.web.dev/analysis?url='+encodeURIComponent($('speedpage').value)+'&form_factor=mobile';const r=report?.lighthouse_by_page?.[$('speedpage').value];renderSpeed(r);$('speedstatus').textContent=r?'Showing saved test for selected page.':'Not tested yet — run the mobile test below.';});
-fetch('/api/config').then(r=>r.json()).then(c=>{speedEnabled=c.pagespeed;estimateEnabled=c.estimate;aiEnabled=c.ai_search;refreshEstimate();renderAI();$('speedbtn').disabled=!speedEnabled;$('speedall').disabled=!speedEnabled;if(report)$('speedstatus').textContent=speedEnabled?'Not tested yet — run the mobile test below.':'Lighthouse is not configured on this server yet.'}).catch(()=>{});
+const configReady=fetch('/api/config', {signal: AbortSignal.timeout(8000)}).then(r=>r.json()).then(c=>{speedEnabled=c.pagespeed;estimateEnabled=c.estimate;aiEnabled=c.ai_search;refreshEstimate();renderAI();$('speedbtn').disabled=!speedEnabled;$('speedall').disabled=!speedEnabled;if(report)$('speedstatus').textContent=speedEnabled?'Not tested yet — run the mobile test below.':'Lighthouse is not configured on this server yet.'}).catch(()=>{});
 
 const marketFields={
   local:{label:'City and state (required)',placeholder:'e.g. New Port Richey, Florida',hint:'Enter the city and state or local area you serve.'},
@@ -47,7 +89,7 @@ function refreshTestProgress(){
   const done=pages.filter(p=>report.lighthouse_by_page?.[p.url]).length;
   const aiCount=(report.ai_discovery||[]).length;
   $('speedprogress').textContent=`${done} of ${pages.length} scanned pages have a saved Lighthouse result. ${done<pages.length?'Use Test all remaining pages or select a page individually.':'All scanned pages have a saved result. Review the scores and any issues.'}`;
-  $('reportprogress').textContent=busy?'A test is running. Report download and printing will be available when it finishes.':`Lighthouse: ${done} of ${pages.length} pages tested. AI discovery: ${aiCount} completed ${aiCount===1?'test':'tests'}. ${done<pages.length||!aiCount?'Additional results are recommended before requesting an estimate.':'Your report includes both types of additional test.'}`;
+  $('reportprogress').textContent=busy?'A test is running. Report download and printing will be available when it finishes.':`Lighthouse: ${done} of ${pages.length} pages tested. AI discovery: ${aiCount} completed ${aiCount===1?'test':'tests'}. ${done<pages.length||!aiCount?'You can request an estimate with the results available.':'Your report includes both types of additional test.'}`;
   $('estimateprogress').textContent=$('reportprogress').textContent;
 }
 function refreshEstimate(){refreshTestProgress();$('estimatesend').disabled=!estimateEnabled||estimateBusy||aiBusy||lighthouseBusy;$('estimatefallback').hidden=estimateEnabled&&!estimateFailed;if(!estimateEnabled&&!estimateBusy)$('estimatestatus').textContent='Automatic email delivery is not configured on this server.';else if($('estimatestatus').textContent==='Automatic email delivery is not configured on this server.')$('estimatestatus').textContent=''}
@@ -101,12 +143,24 @@ $('voicebtn').addEventListener('click',()=>{
   try{rec.start();$('voicehint').textContent='Starting microphone…'}catch{recognition=null;syncAIControls();$('voicehint').textContent=voiceFallback;}
 });
 if(!SpeechAPI)$('voicehint').textContent=voiceFallback;
-$('aibtn').addEventListener('click',async()=>{
+$('aibtn').addEventListener('click', runDiscovery);
+async function runDiscovery(){
   const query=$('aiquery').value.trim();if(!report||aiBusy||recognition||!aiEnabled||!query)return;
   aiBusy=true;const g=scanGeneration;refreshEstimate();renderAI();$('aistatus').textContent='Searching the web using your question…';
   try{const a=await api('/api/discovery',{url:report.url,business:report.business,service:report.service,area:report.area,reach:report.reach||'local',query});if(g!==scanGeneration)return;report.ai_discovery.push(a);renderAI();$('aistatus').textContent='AI discovery result received.'}
   catch(err){if(g===scanGeneration){(report.ai_discovery_errors??=[]).push({query,message:err.message,created:new Date().toISOString()});$('aistatus').textContent=err.message+(report.ai_discovery.length?' Previous successful results retained.':'')}}
   finally{aiBusy=false;syncAIControls();refreshEstimate()}
-});
+}
 
-$('speedall').addEventListener('click',async()=>{if(!report||lighthouseBusy||!speedEnabled)return;const id=++speedRequest;const pages=report.pages.filter(p=>p.status==='scanned'&&!report.lighthouse_by_page?.[p.url]);if(!pages.length){$('speedstatus').textContent='All sampled pages already have saved mobile tests.';return;}lighthouseBusy=true;$('speedbtn').disabled=true;$('speedall').disabled=true;$('speedpage').disabled=true;refreshEstimate();let completed=0,errors=[];try{for(const p of pages){if(id!==speedRequest)return;$('speedpage').value=p.url;$('speedstatus').textContent=`Testing ${completed+1} of ${pages.length}: ${p.url}`;try{const result=await api('/api/lighthouse',{url:p.url});if(id!==speedRequest)return;if(!A1Score.samePage(result.url,p.url))throw Error('Final URL did not match');report.lighthouse_by_page[p.url]=result;if(p.url===report.url)report.lighthouse=result;A1Score.applyLighthouse(report,p.url,result);renderScores();renderSpeed(result);refreshTestProgress();}catch(e){if(id!==speedRequest)return;errors.push(p.url+': '+e.message);report.lighthouse_error={message:e.message,page_url:p.url,created:new Date().toISOString()};if(/quota|rate.limit|busy/i.test(e.message))break;}completed++;}}finally{if(id===speedRequest){lighthouseBusy=false;$('speedbtn').disabled=!speedEnabled;$('speedall').disabled=!speedEnabled;$('speedpage').disabled=false;refreshEstimate();$('speedstatus').textContent=errors.length?'Some tests could not complete: '+errors.join(' | '):'All remaining mobile tests finished.';}}});
+$('speedall').addEventListener('click', runRemainingMobileTests);
+async function runRemainingMobileTests(){if(!report||lighthouseBusy||!speedEnabled)return;const id=++speedRequest;const pages=report.pages.filter(p=>p.status==='scanned'&&!report.lighthouse_by_page?.[p.url]);if(!pages.length){$('speedstatus').textContent='All sampled pages already have saved mobile tests.';return;}lighthouseBusy=true;$('speedbtn').disabled=true;$('speedall').disabled=true;$('speedpage').disabled=true;refreshEstimate();let completed=0,errors=[];try{for(const p of pages){if(id!==speedRequest)return;$('speedpage').value=p.url;$('speedstatus').textContent=`Testing ${completed+1} of ${pages.length}: ${p.url}`;try{const result=await api('/api/lighthouse',{url:p.url});if(id!==speedRequest)return;if(!A1Score.samePage(result.url,p.url))throw Error('Final URL did not match');report.lighthouse_by_page[p.url]=result;if(p.url===report.url)report.lighthouse=result;A1Score.applyLighthouse(report,p.url,result);renderScores();renderSpeed(result);refreshTestProgress();}catch(e){if(id!==speedRequest)return;errors.push(p.url+': '+e.message);report.lighthouse_error={message:e.message,page_url:p.url,created:new Date().toISOString()};if(/quota|rate.limit|busy/i.test(e.message))break;}completed++;}}finally{if(id===speedRequest){lighthouseBusy=false;$('speedbtn').disabled=!speedEnabled;$('speedall').disabled=!speedEnabled;$('speedpage').disabled=false;refreshEstimate();$('speedstatus').textContent=errors.length?'Some tests could not complete: '+errors.join(' | '):'All remaining mobile tests finished.';}}}
+
+let printDetails = [];
+window.addEventListener('beforeprint', () => {
+  printDetails = [...$('report').querySelectorAll('details:not([open])')];
+  printDetails.forEach(detail => { detail.open = true; });
+});
+window.addEventListener('afterprint', () => {
+  printDetails.forEach(detail => { detail.open = false; });
+  printDetails = [];
+});
