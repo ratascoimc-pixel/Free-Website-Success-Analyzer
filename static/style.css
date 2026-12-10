@@ -8,3 +8,25 @@
 .score-good{color:var(--good)}.pill.na{color:var(--muted);background:#eef1f4}#speedpage{margin-bottom:12px}#verification textarea{margin-bottom:8px}
 
 #mobiletests,#reportactions,#aidiscovery{scroll-margin-top:16px}
+
+#scanprogresspanel,#quicksummary{margin-top:16px}
+.scan-progress-row{display:grid;gap:4px}
+#scanprogresspercent{text-align:center;font-size:1.3rem;font-weight:800;font-variant-numeric:tabular-nums}
+#scanprogress{height:18px;overflow:hidden;border-radius:999px;background:#e1eaf3}
+#scanprogressfill{height:100%;width:0;border-radius:inherit;background:var(--blue);transition:width .28s linear}
+#scanprogress[data-running] #scanprogressfill{
+  background-image:linear-gradient(120deg,transparent 30%,#ffffff40 50%,transparent 70%);
+  background-size:64px 100%;
+  animation:scan-bar-motion 1.2s linear infinite;
+}
+@keyframes scan-bar-motion{to{background-position:64px 0}}
+@media(prefers-reduced-motion:reduce){#scanprogressfill{transition:none}#scanprogress[data-running] #scanprogressfill{animation:none}}
+#quicksummary{border-top:1px solid var(--line);padding-top:12px}
+#quicksummary h3,#quicksummary p{margin:0 0 8px}
+
+#scanpanel h1{font-size:clamp(1.75rem,4vw,2.6rem);margin:0 0 .55em}
+.scan-input-row{display:flex;gap:10px}.scan-input-row input{min-width:0;flex:1}
+.scan-input-row button{flex:none}
+@media(max-width:460px){.scan-input-row{flex-direction:column}}
+
+.scan-optional{margin-top:14px}.scan-optional .fields{margin-top:10px}

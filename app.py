@@ -2,6 +2,7 @@ import os,time,secrets,threading
 from typing import Literal
 from collections import deque
 from pathlib import Path
+from urllib.parse import urlsplit
 from fastapi import FastAPI, HTTPException, Depends, Request
 from fastapi.responses import FileResponse, JSONResponse, HTMLResponse
 from fastapi.security import HTTPBasic,HTTPBasicCredentials
@@ -63,6 +64,9 @@ def market(req):
     if not area: raise HTTPException(422,'Enter your service area or country.')
     return area
 class SpeedRequest(BaseModel): url:str=Field(min_length=4,max_length=1800)
+class QuickScanRequest(SpeedRequest):
+    business:str=Field(default='',max_length=120)
+    area:str=Field(default='',max_length=120)
 
 def branded_page(path,stem):
     content=path.read_text(encoding='utf-8')
@@ -83,6 +87,24 @@ def run_scan(req:ScanRequest):
     try: return scan(req.url,req.business,req.service,market(req),req.reach)
     except ScanError as e: raise HTTPException(422,str(e))
     finally: running.release()
+@app.post('/api/quick-scan')
+def run_quick_scan(req: QuickScanRequest):
+    target = req.url.strip()
+    try:
+        hostname = urlsplit(target if '://' in target else 'https://' + target).hostname
+    except ValueError:
+        hostname = None
+    if not hostname:
+        raise HTTPException(422, 'Enter a valid website address.')
+    guard()
+    try:
+        area = req.area.strip()
+        return scan(target, req.business.strip() or hostname, 'website services', area, 'local' if area else 'worldwide')
+    except ScanError as e:
+        raise HTTPException(422, str(e))
+    finally:
+        running.release()
+
 @app.post('/api/lighthouse')
 def run_speed(req:SpeedRequest):
     guard()
