@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: a1-website-success-analyzer
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: REPAIR_USERNAME
+        value: admin
+      - key: REPAIR_PASSWORD
+        generateValue: true
+      - key: PAGESPEED_API_KEY
+        sync: false
